@@ -23,7 +23,6 @@ def scheduler_loop():
         time.sleep(30)
 
 if __name__ == "__main__":
-    # Получим chat_id заранее
     if not CHAT_ID:
         updates = requests.get(f"https://api.telegram.org/bot{TOKEN}/getUpdates").json()
         if updates["result"]:
@@ -32,17 +31,35 @@ if __name__ == "__main__":
             send_message("✅ Бот на Render: связь установлена!")
     threading.Thread(target=scheduler_loop, daemon=True).start()
     print("Сервис запущен.")
-    # Базовая обработка команд из Telegram
     offset = None
     while True:
         params = {"timeout": 30}
-        if offset: params["offset"] = offset
-        resp = requests.get(f"https://api.telegram.org/bot{TOKEN}/getUpdates", params=params).json()
-        for u in resp["result"]:
+        if offset:
+            params["offset"] = offset
+        resp = requests.get(
+            f"https://api.telegram.org/bot{TOKEN}/getUpdates", params=params
+        ).json()
+        for u in resp.get("result", []):
             offset = u["update_id"] + 1
-            msg = u["message"]["text"]
+            msg = u.get("message", {}).get("text", "")
+            if not msg:
+                continue
+
             if msg.lower().startswith("remind "):
-                parts = msg[7:].split(";",1)
+                parts = msg[7:].split(";", 1)
                 dt = datetime.strptime(parts[0].strip(), "%Y-%m-%d %H:%M")
                 reminders.append({"time": dt, "text": parts[1].strip()})
-                send_message(f"🔔 Напоминание установлено на {dt.strftime('%Y-%m-%d %H:%M')}")
+                send_message(
+                    f"🔔 Напоминание установлено на {dt.strftime('%Y-%m-%d %H:%M')}"
+                )
+
+            elif msg.strip().lower() in ("/закупка", "/procurement", "/zakupka"):
+                send_message("⏳ Запускаю агента-закупщика, подожди немного…")
+                threading.Thread(target=_run_procurement, daemon=True).start()
+
+def _run_procurement():
+    try:
+        from procurement_agent import run_procurement_agent
+        run_procurement_agent()
+    except Exception as e:
+        send_message(f"❌ Ошибка агента закупщика: {e}")
